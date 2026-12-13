@@ -25,8 +25,8 @@ jobs:
           plugins { id 'com.android.application' version '8.7.3' }
           android {
               namespace 'ir.aqa.taskup'
-              compileSdk 34
-              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 34; versionCode VERSIONCODE; versionName '1.2' }
+              compileSdk 35
+              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 35; versionCode VERSIONCODE; versionName '1.3' }
               signingConfigs { fixed { storeFile rootProject.file('key.jks'); storePassword System.getenv('KEY_PASSWORD'); keyAlias 'taskup'; keyPassword System.getenv('KEY_PASSWORD') } }
               buildTypes { release { signingConfig signingConfigs.fixed } }
               lint { checkReleaseBuilds false }
@@ -74,9 +74,12 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.graphics.Color;
+          import android.graphics.Insets;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.View;
+          import android.view.WindowInsets;
+          import android.widget.FrameLayout;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
@@ -98,7 +101,18 @@ jobs:
                   web.getSettings().setDomStorageEnabled(true);
                   web.setWebChromeClient(new WebChromeClient());
                   web.addJavascriptInterface(new Bridge(), "Android");
-                  setContentView(web);
+                  FrameLayout frame = new FrameLayout(this);
+                  frame.setBackgroundColor(Color.BLACK);
+                  frame.addView(web);
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      frame.setOnApplyWindowInsetsListener((v, insets) -> {
+                          Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                                  | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                          v.setPadding(i.left, i.top, i.right, i.bottom);
+                          return WindowInsets.CONSUMED;
+                      });
+                  }
+                  setContentView(frame);
                   web.loadUrl("file:///android_asset/index.html");
                   if (Build.VERSION.SDK_INT >= 33) {
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
