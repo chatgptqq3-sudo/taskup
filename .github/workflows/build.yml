@@ -26,7 +26,7 @@ jobs:
           android {
               namespace 'ir.aqa.taskup'
               compileSdk 35
-              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 35; versionCode VERSIONCODE; versionName '2.0' }
+              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 35; versionCode VERSIONCODE; versionName '2.1' }
               signingConfigs { fixed { storeFile rootProject.file('key.jks'); storePassword System.getenv('KEY_PASSWORD'); keyAlias 'taskup'; keyPassword System.getenv('KEY_PASSWORD') } }
               buildTypes { release { signingConfig signingConfigs.fixed } }
               lint { checkReleaseBuilds false }
@@ -317,6 +317,8 @@ jobs:
           .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{font-size:12px;color:var(--dim)}
           .cats{display:flex;gap:6px;overflow-x:auto}.cats button{flex:none;display:flex;gap:6px;align-items:center;color:var(--c)}.cats .sel{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
           .month{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.month button{padding:8px 0;border-radius:11px}
+          .credit{text-align:center;color:var(--dim);font-size:13px;padding:14px 0 4px}
+          .guide p{margin:0;line-height:2}.guide b.big{font-size:21px}
           .sw{width:40px;height:40px;border-radius:50%}
           </style>
           <div class="wrap">
@@ -410,7 +412,8 @@ jobs:
             $('strip').scrollLeft+=r.left+r.width/2-box.left-box.width/2;
           }
 
-          function render(){
+          function render(){paint();$('view').append(credit())}
+          function paint(){
             const names={habit:'عادت‌ها',stat:'آمار',focus:'تمرکز'};
             const q=tab==='day'&&!$('q').hidden?$('q').value.trim():'';
             $('day').textContent=tab==='day'?(sel===today?'امروز':fa(sel,{weekday:'long'})):names[tab];
@@ -510,9 +513,27 @@ jobs:
               ...(checks.children.length?[field('چک‌لیست',checks)]:[]),
               field(habit?'شروع از':'تاریخ',dbtn),two(field('ساعت شروع',time),field('ساعت پایان',end)),
               two(field('یادآوری',rem),field('اولویت',pri)),...(habit?[]:[field('تکرار',rep)]),
-              field('موارد چک‌لیست',list),field('یادداشت',note),ok,two(del,btn('','بستن',close)));
+              field('موارد چک‌لیست',list),field('یادداشت',note),ok,two(del,btn('','بستن',close)),credit());
           }
 
+          const credit=()=>el('div','credit','کاری از محمد');
+          const GUIDE=[
+           ['به تسکاپ خوش آمدی',['برنامه‌ریز روزانه‌ات، کاملاً آفلاین.','اطلاعاتت فقط روی همین گوشی می‌ماند.']],
+           ['افزودن کار',['دکمه + را بزن، اسم کار و دسته را انتخاب کن و «ذخیره» را بزن.','تاریخ، ساعت، اولویت، تکرار، چک‌لیست و یادداشت هم می‌توانی بگذاری.','برای ویرایش یا حذف، روی خود کار بزن.']],
+           ['سه وضعیت کار',['دایره کنار هر کار را بزن:','یک بار: انجام شد ✓','دو بار: نیمه‌کاره ½','سه بار: انجام نشده']],
+           ['تقویم و جستجو',['روزهای بالای صفحه را بکش و انتخاب کن.','دکمه تقویم، ماه شمسی را باز می‌کند.','دکمه ذره‌بین، بین کارها و یادداشت‌ها جستجو می‌کند.']],
+           ['یادآوری',['برای کار ساعت بگذار و زمان یادآوری را انتخاب کن.','اعلان را اجازه بده. یادآوری ممکن است چند دقیقه دیر برسد.','دکمه «۱۰ دقیقه بعد» آن را عقب می‌اندازد.']],
+           ['عادت‌ها',['در بخش «عادت‌ها» با + یک عادت بساز.','هر روز تیک بزن تا زنجیره‌ات قطع نشود.','نمودار ۲۸ روز اخیر و بهترین رکوردت را می‌بینی.']],
+           ['آمار و تمرکز',['«آمار» نشان می‌دهد در ۷ و ۳۰ روز اخیر چقدر انجام داده‌ای.','«تمرکز» تایمر ۱۵، ۲۵ یا ۵۰ دقیقه‌ای است.']],
+           ['تنظیمات',['حالت دارک، رنگ دلخواه و قفل برنامه.','از «پشتیبان‌گیری» متن کارهایت را کپی کن و جای امن نگه دار. با حذف اپ، کارها پاک می‌شوند.']]];
+          function guide(n){
+            prefs.seen=true;persist();
+            const[title,lines]=GUIDE[n],box=el('div','guide'),last=n===GUIDE.length-1;
+            box.append(el('div','dim',num((n+1)+' از '+GUIDE.length)),el('b','big',title),...lines.map(x=>el('p','',x)));
+            const nav=el('div','two');
+            nav.append(n?btn('','قبلی',()=>guide(n-1)):btn('','رد کردن',close),btn('main',last?'شروع کن':'بعدی',()=>last?close():guide(n+1)));
+            sheet(box,nav,credit());
+          }
           function settings(){
             const set=(k,v)=>{prefs[k]=v;persist();look();settings()};
             const looks=el('div','two');[['dark','تاریک'],['black','فوق تاریک']].forEach(([k,n])=>looks.append(btn((prefs.look||'black')===k?'on-acc':'',n,()=>set('look',k))));
@@ -524,7 +545,7 @@ jobs:
             const restore=btn('','بازیابی',()=>{try{const data=JSON.parse(area.value),ok=Object.values(data).every(t=>t&&typeof t.title==='string'&&(t.kind==='task'||t.kind==='habit'));
                 if(!ok)throw 0;Object.assign(items,data);persist();render();msg.textContent='بازیابی شد.'}catch(e){msg.textContent='این متن پشتیبان درست نیست.'}});
             const bk=el('div','two');bk.append(make,restore);
-            sheet(el('b','','تنظیمات'),field('حالت نمایش',looks),field('رنگ',colors),...lock,field('پشتیبان‌گیری آفلاین',area),bk,msg,btn('','بستن',close));
+            sheet(el('b','','تنظیمات'),field('حالت نمایش',looks),field('رنگ',colors),...lock,field('پشتیبان‌گیری آفلاین',area),bk,msg,btn('','آموزش برنامه',()=>guide(0)),btn('','بستن',close),credit());
           }
 
           [['day','today','امروز'],['habit','habit','عادت‌ها'],['stat','stat','آمار'],['focus','focus','تمرکز']].forEach(([k,i,n])=>{const b=btn('',undefined,()=>{tab=k;render()});b.dataset.k=k;b.append(icon(i),el('span','',n));$('tabs').append(b)});
@@ -538,7 +559,7 @@ jobs:
           $('picker').onclick=e=>{if(e.target===$('picker'))$('picker').hidden=true};
           document.addEventListener('visibilitychange',()=>{const n=iso(new Date());if(n!==today){if(sel===today)sel=n;today=n;render()}});
           window.goBack=()=>{if(!$('picker').hidden){$('picker').hidden=true;return true}if(!$('shade').hidden){close();return true}if(!$('q').hidden){$('q').hidden=true;render();return true}if(tab!=='day'){tab='day';render();return true}return false};
-          look();render();if(window.Android)Android.schedule(reminders());
+          look();render();if(window.Android)Android.schedule(reminders());if(!prefs.seen)guide(0);
           </script>
           FILE_END
           sed -i "s/VERSIONCODE/$GITHUB_RUN_NUMBER/" app/build.gradle
