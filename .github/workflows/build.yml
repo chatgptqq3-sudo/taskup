@@ -1,0 +1,273 @@
+name: Build Taskup
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.10.2" }
+      - name: Keep the same signing key
+        uses: actions/cache@v4
+        with: { path: key.jks, key: taskup-signing-key }
+      - name: Create project
+        run: |
+          mkdir -p .
+          cat > settings.gradle <<'FILE_END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          FILE_END
+          mkdir -p app
+          cat > app/build.gradle <<'FILE_END'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'ir.aqa.taskup'
+              compileSdk 34
+              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 34; versionCode VERSIONCODE; versionName '1.0' }
+              signingConfigs { fixed { storeFile rootProject.file('key.jks'); storePassword 'android'; keyAlias 'aqa'; keyPassword 'android' } }
+              buildTypes { debug { signingConfig signingConfigs.fixed } }
+          }
+          FILE_END
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'FILE_END'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.VIBRATE" />
+            <application android:label="تسکاپ" android:icon="@drawable/icon" android:supportsRtl="true">
+              <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          FILE_END
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/icon.xml <<'FILE_END'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#000000" android:pathData="M54,4a50,50 0 1,0 0.1,0z" />
+            <path android:strokeColor="#E5484D" android:strokeWidth="11" android:strokeLineCap="round"
+                android:strokeLineJoin="round" android:pathData="M31,56L47,72L78,39" />
+          </vector>
+          FILE_END
+          mkdir -p app/src/main/java/ir/aqa/taskup
+          cat > app/src/main/java/ir/aqa/taskup/Main.java <<'FILE_END'
+          package ir.aqa.taskup;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebView;
+
+          public class Main extends Activity {
+              private WebView web;
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.setWebChromeClient(new WebChromeClient());
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override public void onBackPressed() {
+                  web.evaluateJavascript("window.goBack&&window.goBack()", r -> {
+                      if (!"true".equals(r)) finish();
+                  });
+              }
+          }
+          FILE_END
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/index.html <<'FILE_END'
+          <!doctype html>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>body{margin:0}[hidden]{display:none!important}</style>
+          <title>تسکاپ</title>
+          <style>
+          @font-face{font-family:sh;font-weight:400;src:url(Shabnam.ttf) format("truetype")}
+          @font-face{font-family:sh;font-weight:700;src:url(Shabnam-Bold.ttf) format("truetype")}
+          /* one column: date strip, progress, timeline; fixed bottom tabs */
+          :root{color-scheme:dark;--bg:#000;--card:#101014;--line:#24242c;--fg:#f4f4f6;--dim:#8a8a96;--acc:#e5484d;--ok:#3ecf8e;--warn:#f0a030}
+          *{box-sizing:border-box;font-family:sh,Tahoma,sans-serif}
+          body{background:radial-gradient(circle at 80% -5%,#3a0b1055,transparent 45%),var(--bg);color:var(--fg);min-height:100vh;direction:rtl}
+          .wrap{max-width:560px;margin:auto;padding-block:16px 110px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+          button,input,select{font:inherit;color:inherit}
+          button{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 14px;cursor:pointer}
+          input,select{background:#0a0a0d;border:1px solid var(--line);border-radius:14px;padding:10px 12px;width:100%;min-width:0;font-size:16px}
+          :focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+          h1{font-size:26px;margin:0}.dim{color:var(--dim);font-size:13px}
+          .head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+          .ring{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--acc) calc(var(--p)*1%),var(--line) 0)}
+          .ring span{width:52px;height:52px;border-radius:50%;background:#000;display:grid;place-items:center;font-size:14px;font-weight:700}
+          .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-block:16px}
+          .week button{padding:6px 0;line-height:1.5;min-width:0}.week b{display:block;font-size:17px}.week small{font-size:11px;color:var(--dim)}
+          .week .sel{background:var(--fg);color:#000}.week .sel small{color:#000}.week .now{border-color:var(--acc)}
+          .nav{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+          .item{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;margin-bottom:8px}
+          .check{width:30px;height:30px;border-radius:50%;padding:0;flex:none;border:2px solid var(--dim);background:none}
+          .check.p1{border-color:var(--warn)}.check.p2{border-color:var(--acc)}
+          .check.on{background:var(--ok);border-color:var(--ok);color:#000;font-weight:700}
+          .body{flex:1;min-width:0;text-align:right;background:none;border:0;padding:0;overflow-wrap:anywhere}
+          .done .body{color:var(--dim);text-decoration:line-through}
+          .time{font-size:13px;color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+          .empty{text-align:center;color:var(--dim);padding:32px 8px}
+          .dots{display:flex;gap:4px;margin-top:4px}.dots i{width:9px;height:9px;border-radius:3px;background:var(--line)}.dots i.on{background:var(--ok)}
+          .clock{font-size:76px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin-block:24px 8px}
+          .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+          .main{background:var(--acc);border-color:var(--acc);font-weight:700}
+          .tabs{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:8px;background:#000e;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+          .tabs button{flex:1;max-width:150px}.tabs .sel{background:var(--fg);color:#000}
+          .add{position:fixed;left:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));width:58px;height:58px;border-radius:20px;font-size:30px;padding:0;background:var(--acc);border:0;box-shadow:0 8px 24px #e5484d55}
+          .shade{position:fixed;inset:0;background:#000c;display:flex;align-items:flex-end;justify-content:center;z-index:5}
+          .sheet{background:var(--card);border:1px solid var(--line);border-radius:26px 26px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));width:100%;max-width:560px;display:grid;gap:10px;max-height:90vh;overflow:auto}
+          .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{font-size:12px;color:var(--dim)}
+          .note{font-size:12px;color:var(--warn);min-height:1.4em;margin-top:6px}
+          </style>
+          <div class="wrap">
+           <div class="head"><div><h1 id="day"></h1><div class="dim" id="sub"></div></div><div class="ring" id="ring"><span id="pct"></span></div></div>
+           <div class="note" id="note" role="status"></div>
+           <div id="cal"><div class="nav"><button id="prev">هفته قبل</button><button id="today">امروز</button><button id="next">هفته بعد</button></div><div class="week" id="week"></div></div>
+           <main id="view"></main>
+          </div>
+          <button class="add" id="add" aria-label="افزودن">+</button>
+          <nav class="tabs" id="tabs"></nav>
+          <div class="shade" id="shade" hidden><form class="sheet" id="form">
+           <b id="ftitle"></b>
+           <input id="title" placeholder="چه کاری؟" maxlength="200" required autocomplete="off">
+           <div class="two" id="extra">
+            <div><label for="date">تاریخ (میلادی)</label><input type="date" id="date"></div>
+            <div><label for="time">ساعت</label><input type="time" id="time"></div>
+            <div><label for="pri">اولویت</label><select id="pri"><option value="0">عادی</option><option value="1">مهم</option><option value="2">فوری</option></select></div>
+            <div><label for="rep">تکرار</label><select id="rep"><option value="">ندارد</option><option value="d">هر روز</option><option value="w">هر هفته</option></select></div>
+           </div>
+           <button class="main">ذخیره</button>
+           <div class="two"><button type="button" id="del">حذف</button><button type="button" id="cancel">بستن</button></div>
+          </form></div>
+          <script>
+          const $=id=>document.getElementById(id);
+          const pad=n=>String(n).padStart(2,'0');
+          const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+          const at=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)};
+          const shift=(s,n)=>{const d=at(s);d.setDate(d.getDate()+n);return iso(d)};
+          const fa=(s,o)=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',o).format(at(s));
+          const num=n=>Number(n).toLocaleString('fa-IR',{useGrouping:false});
+          const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+          const btn=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
+
+          let items={},today=iso(new Date()),sel=today,tab='day',editing=null,armed=false,col=null,ready=false;
+          let left=25*60,len=25,endAt=0,timer=null;
+
+          function local(){try{return JSON.parse(localStorage.getItem('planner')||'{}')}catch(e){return{}}}
+          function save(id,data){
+            if(data)items[id]=data;else delete items[id];
+            render();
+            if(col){const d=col.doc(id);(data?d.set(data):d.delete()).catch(()=>$('note').textContent='ذخیره نشد. اینترنت را بررسی کن و دوباره امتحان کن.')}
+            else{try{localStorage.setItem('planner',JSON.stringify(items))}catch(e){$('note').textContent='این مرورگر چیزی را ذخیره نمی‌کند.'}}
+          }
+          const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+          /* a repeating task is one record; each finished day is listed in `days` */
+          const occurs=(t,d)=>t.kind==='task'&&(t.date===d||(t.rep==='d'&&d>t.date)||(t.rep==='w'&&d>t.date&&at(d).getDay()===at(t.date).getDay()));
+          const isDone=(t,d)=>(t.days||[]).includes(d);
+          const tasksOn=d=>Object.entries(items).filter(([,t])=>occurs(t,d)).sort(([,a],[,b])=>(a.time||'99').localeCompare(b.time||'99')||b.pri-a.pri);
+          function toggle(id,d){const t=items[id],s=new Set(t.days||[]);s.has(d)?s.delete(d):s.add(d);save(id,{...t,days:[...s].sort().slice(-400)})}
+          function streak(h){let d=isDone(h,today)?today:shift(today,-1),n=0;while(isDone(h,d)){n++;d=shift(d,-1)}return n}
+
+          function check(id,t,d){
+            const on=isDone(t,d),b=btn('check p'+(t.pri||0)+(on?' on':''),on?'✓':'',()=>toggle(id,d));
+            b.setAttribute('aria-label',(on?'برگرداندن ':'انجام شد ')+t.title);return b;
+          }
+          function render(){
+            $('day').textContent=tab==='day'?fa(sel,{weekday:'long'}):tab==='habit'?'عادت‌ها':'تمرکز';
+            $('sub').textContent=fa(tab==='day'?sel:today,{day:'numeric',month:'long',year:'numeric'});
+            const list=tab==='habit'?Object.entries(items).filter(([,t])=>t.kind==='habit'):tasksOn(tab==='day'?sel:today);
+            const d=tab==='day'?sel:today;
+            const p=list.length?Math.round(list.filter(([,t])=>isDone(t,d)).length/list.length*100):0;
+            $('ring').style.setProperty('--p',p);$('pct').textContent=num(p)+'٪';
+            $('cal').hidden=tab!=='day';$('add').hidden=tab==='focus'||!ready;
+            const start=shift(sel,-((at(sel).getDay()+1)%7));
+            $('week').replaceChildren(...[0,1,2,3,4,5,6].map(i=>{const s=shift(start,i);
+              const b=btn((s===sel?'sel ':'')+(s===today?'now':''),undefined,()=>{sel=s;render()});
+              b.append(el('small','',fa(s,{weekday:'narrow'})),el('b','',fa(s,{day:'numeric'})),el('small','',tasksOn(s).some(([,t])=>!isDone(t,s))?'•':' '));return b}));
+            const v=$('view');v.replaceChildren();
+            if(!ready){v.append(el('div','empty','در حال خواندن برنامه‌ها…'));return}
+            if(tab==='focus'){
+              v.append(el('div','clock',pad(Math.floor(left/60))+':'+pad(left%60)));
+              const r=el('div','row');[15,25,50].forEach(m=>r.append(btn(m===len?'main':'',num(m)+' دقیقه',()=>{stop();len=m;left=m*60;render()})));
+              const c=el('div','row');c.style.marginTop='16px';
+              c.append(btn('main',timer?'توقف':'شروع',()=>{timer?stop():go();render()}),btn('','از اول',()=>{stop();left=len*60;render()}));
+              v.append(r,c,el('p','empty',left===0?'آفرین! یک دور تمرکز تمام شد. کمی استراحت کن.':'گوشی را کنار بگذار و فقط روی یک کار تمرکز کن.'));return}
+            if(tab==='day'&&sel===today){
+              const late=Object.entries(items).filter(([,t])=>t.kind==='task'&&!t.rep&&t.date<today&&!isDone(t,t.date));
+              if(late.length){const b=btn('',num(late.length)+' کار عقب‌افتاده را بیاور به امروز',()=>late.forEach(([id,t])=>save(id,{...t,date:today})));b.style.cssText='width:100%;margin-bottom:10px;color:var(--warn)';v.append(b)}
+            }
+            if(!list.length)v.append(el('div','empty',tab==='day'?'برای این روز کاری نداری. با دکمه + اضافه کن.':'هنوز عادتی نداری. مثلا «ورزش» یا «مطالعه» را با + اضافه کن.'));
+            list.forEach(([id,t])=>{
+              const row=el('div','item'+(isDone(t,d)?' done':''));
+              const body=btn('body',undefined,()=>open(id));
+              body.append(el('div','',t.title));
+              if(t.kind==='habit'){
+                const dots=el('div','dots');for(let i=6;i>=0;i--)dots.append(el('i',isDone(t,shift(today,-i))?'on':''));
+                body.append(dots);row.append(check(id,t,d),body,el('span','time',num(streak(t))+' روز پشت سر هم'));
+              }else{
+                if(t.rep)body.append(el('div','dim',t.rep==='d'?'هر روز':'هر هفته'));
+                row.append(check(id,t,d),body,el('span','time',t.time?t.time.replace(/\d/g,x=>num(x)):''));
+              }
+              v.append(row);
+            });
+          }
+          function go(){if(left===0)left=len*60;endAt=Date.now()+left*1000;timer=setInterval(()=>{left=Math.max(0,Math.round((endAt-Date.now())/1000));if(!left){stop();if(navigator.vibrate)navigator.vibrate(400)}if(tab==='focus')render()},500)}
+          function stop(){clearInterval(timer);timer=null}
+
+          function open(id){
+            editing=id||null;armed=false;const t=id?items[id]:null,h=t?t.kind==='habit':tab==='habit';
+            $('form').dataset.kind=h?'habit':'task';
+            $('ftitle').textContent=(id?'ویرایش ':'افزودن ')+(h?'عادت':'کار');
+            $('title').value=t?t.title:'';$('extra').hidden=h;
+            $('date').value=t&&!h?t.date:sel;$('time').value=t&&t.time||'';$('pri').value=t&&t.pri||0;$('rep').value=t&&t.rep||'';
+            $('del').hidden=!id;$('del').textContent='حذف';$('shade').hidden=false;$('title').focus();
+          }
+          const close=()=>$('shade').hidden=true;
+          $('form').onsubmit=e=>{e.preventDefault();const title=$('title').value.trim();if(!title)return;
+            const old=editing&&items[editing],h=$('form').dataset.kind==='habit';
+            const data=h?{kind:'habit',title,days:old&&old.days||[]}:{kind:'task',title,date:$('date').value||sel,time:$('time').value,pri:Number($('pri').value),rep:$('rep').value,days:old&&old.days||[]};
+            close();if(!h)sel=data.date;save(editing||newId(),data)};
+          $('del').onclick=()=>{if(!armed){armed=true;$('del').textContent='برای حذف دوباره بزن';return}close();save(editing,null)};
+          $('cancel').onclick=close;$('shade').onclick=e=>{if(e.target===$('shade'))close()};
+          $('add').onclick=()=>open();
+          $('prev').onclick=()=>{sel=shift(sel,-7);render()};$('next').onclick=()=>{sel=shift(sel,7);render()};$('today').onclick=()=>{sel=today;render()};
+          [['day','برنامه'],['habit','عادت‌ها'],['focus','تمرکز']].forEach(([k,n])=>{const b=btn(k===tab?'sel':'',n,()=>{tab=k;[...$('tabs').children].forEach(c=>c.className='');b.className='sel';render()});$('tabs').append(b)});
+          document.addEventListener('visibilitychange',()=>{const n=iso(new Date());if(n!==today){if(sel===today)sel=n;today=n;render()}});
+
+          items=local();ready=true;render();
+          window.goBack=()=>{if(!$('shade').hidden){close();return true}return false};
+          </script>
+          FILE_END
+          sed -i "s/VERSIONCODE/$GITHUB_RUN_NUMBER/" app/build.gradle
+      - name: Add Shabnam font and key
+        run: |
+          curl -sSfL -o font.zip https://github.com/rastikerdar/shabnam-font/releases/download/v5.0.1/shabnam-font-v5.0.1.zip
+          unzip -j font.zip Shabnam.ttf Shabnam-Bold.ttf -d app/src/main/assets
+          test -f key.jks || keytool -genkeypair -keystore key.jks -storepass android -keypass android -alias aqa -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Aqa
+      - name: Build
+        run: gradle :app:assembleDebug
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk taskup.apk
+          gh release create "v${{ github.run_number }}" taskup.apk -R "$GITHUB_REPOSITORY" --title "Taskup ${{ github.run_number }}" --notes "APK"
