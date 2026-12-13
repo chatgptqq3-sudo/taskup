@@ -12,9 +12,6 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
-      - name: Keep the same signing key
-        uses: actions/cache@v4
-        with: { path: key.jks, key: taskup-signing-key }
       - name: Create project
         run: |
           mkdir -p .
@@ -29,16 +26,25 @@ jobs:
           android {
               namespace 'ir.aqa.taskup'
               compileSdk 34
-              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 34; versionCode VERSIONCODE; versionName '1.0' }
-              signingConfigs { fixed { storeFile rootProject.file('key.jks'); storePassword 'android'; keyAlias 'aqa'; keyPassword 'android' } }
-              buildTypes { debug { signingConfig signingConfigs.fixed } }
+              defaultConfig { applicationId 'ir.aqa.taskup'; minSdk 26; targetSdk 34; versionCode VERSIONCODE; versionName '1.2' }
+              signingConfigs { fixed { storeFile rootProject.file('key.jks'); storePassword System.getenv('KEY_PASSWORD'); keyAlias 'taskup'; keyPassword System.getenv('KEY_PASSWORD') } }
+              buildTypes { release { signingConfig signingConfigs.fixed } }
+              lint { checkReleaseBuilds false }
           }
           FILE_END
           mkdir -p app/src/main
           cat > app/src/main/AndroidManifest.xml <<'FILE_END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.VIBRATE" />
-            <application android:label="تسکاپ" android:icon="@drawable/icon" android:supportsRtl="true">
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+            <application android:label="تسکاپ" android:icon="@drawable/icon" android:supportsRtl="true" android:allowBackup="false">
+              <receiver android:name=".Reminder" android:exported="false">
+                <intent-filter>
+                  <action android:name="android.intent.action.BOOT_COMPLETED" />
+                  <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                </intent-filter>
+              </receiver>
               <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize"
                   android:configChanges="orientation|screenSize|keyboardHidden"
                   android:theme="@android:style/Theme.Material.NoActionBar">
@@ -64,29 +70,168 @@ jobs:
           package ir.aqa.taskup;
 
           import android.app.Activity;
+          import android.app.KeyguardManager;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.graphics.Color;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
           import android.webkit.WebView;
+          import android.widget.Toast;
 
           public class Main extends Activity {
               private WebView web;
+              private SharedPreferences prefs;
+              private boolean unlocked, asking;
 
               @Override protected void onCreate(Bundle b) {
                   super.onCreate(b);
+                  prefs = getSharedPreferences("app", MODE_PRIVATE);
+                  secure();
                   web = new WebView(this);
                   web.setBackgroundColor(Color.BLACK);
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setDomStorageEnabled(true);
                   web.setWebChromeClient(new WebChromeClient());
+                  web.addJavascriptInterface(new Bridge(), "Android");
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+                  }
+              }
+
+              // With the lock on, the content stays hidden until the phone's PIN or fingerprint passes
+              @Override protected void onResume() {
+                  super.onResume();
+                  if (!prefs.getBoolean("lock", false) || unlocked) {
+                      web.setVisibility(View.VISIBLE);
+                      return;
+                  }
+                  web.setVisibility(View.INVISIBLE);
+                  if (asking) return;
+                  KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                  Intent ask = km.createConfirmDeviceCredentialIntent("تسکاپ", "برای ورود قفل را باز کن");
+                  if (ask == null) {
+                      web.setVisibility(View.VISIBLE);
+                      return;
+                  }
+                  asking = true;
+                  startActivityForResult(ask, 1);
+              }
+
+              @Override protected void onActivityResult(int request, int result, Intent data) {
+                  if (request != 1) return;
+                  asking = false;
+                  unlocked = result == RESULT_OK;
+                  if (!unlocked) finish();
+              }
+
+              @Override protected void onStop() {
+                  super.onStop();
+                  if (!asking && !isChangingConfigurations()) unlocked = false;
               }
 
               @Override public void onBackPressed() {
                   web.evaluateJavascript("window.goBack&&window.goBack()", r -> {
                       if (!"true".equals(r)) finish();
                   });
+              }
+
+              private void secure() {
+                  if (prefs.getBoolean("lock", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                  else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+              }
+
+              private class Bridge {
+                  @JavascriptInterface public boolean locked() {
+                      return prefs.getBoolean("lock", false);
+                  }
+
+                  @JavascriptInterface public void toggleLock() {
+                      boolean on = !locked();
+                      KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                      if (on && !km.isDeviceSecure()) {
+                          runOnUiThread(() -> Toast.makeText(Main.this,
+                                  "اول روی گوشی قفل صفحه بگذار", Toast.LENGTH_LONG).show());
+                          return;
+                      }
+                      prefs.edit().putBoolean("lock", on).commit();
+                      runOnUiThread(() -> {
+                          unlocked = true;
+                          secure();
+                      });
+                  }
+
+                  @JavascriptInterface public void schedule(String json) {
+                      Reminder.save(Main.this, json);
+                  }
+              }
+          }
+          FILE_END
+          mkdir -p app/src/main/java/ir/aqa/taskup
+          cat > app/src/main/java/ir/aqa/taskup/Reminder.java <<'FILE_END'
+          package ir.aqa.taskup;
+
+          import android.app.AlarmManager;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          public class Reminder extends BroadcastReceiver {
+              static void save(Context c, String json) {
+                  c.getSharedPreferences("reminders", 0).edit().putString("list", json).apply();
+                  schedule(c, json);
+              }
+
+              private static void schedule(Context c, String json) {
+                  AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  try {
+                      JSONArray list = new JSONArray(json);
+                      for (int i = 0; i < 100; i++) {
+                          Intent in = new Intent(c, Reminder.class);
+                          JSONObject item = i < list.length() ? list.getJSONObject(i) : null;
+                          if (item != null) in.putExtra("title", item.getString("title"));
+                          PendingIntent p = PendingIntent.getBroadcast(c, i, in,
+                                  PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                          alarms.cancel(p);
+                          if (item != null && item.getLong("at") > System.currentTimeMillis()) {
+                              alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.getLong("at"), p);
+                          }
+                      }
+                  } catch (Exception ignored) { }
+              }
+
+              @Override public void onReceive(Context c, Intent in) {
+                  String title = in.getStringExtra("title");
+                  if (title == null) {
+                      // after a restart or update the alarms are gone, so set them again
+                      schedule(c, c.getSharedPreferences("reminders", 0).getString("list", "[]"));
+                      return;
+                  }
+                  NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                  nm.createNotificationChannel(new NotificationChannel("tasks", "یادآوری کارها",
+                          NotificationManager.IMPORTANCE_HIGH));
+                  PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, Main.class),
+                          PendingIntent.FLAG_IMMUTABLE);
+                  nm.notify((int) System.currentTimeMillis(), new Notification.Builder(c, "tasks")
+                          .setSmallIcon(R.drawable.icon)
+                          .setContentTitle("تسکاپ")
+                          .setContentText(title)
+                          .setVisibility(Notification.VISIBILITY_PRIVATE)
+                          .setContentIntent(open)
+                          .setAutoCancel(true)
+                          .build());
               }
           }
           FILE_END
@@ -140,6 +285,7 @@ jobs:
           <div class="wrap">
            <div class="head"><div><h1 id="day"></h1><div class="dim" id="sub"></div></div><div class="ring" id="ring"><span id="pct"></span></div></div>
            <div class="note" id="note" role="status"></div>
+           <div class="two" style="margin-top:8px"><input id="q" type="search" placeholder="جستجوی کارها"><button id="lock" type="button"></button></div>
            <div id="cal"><div class="nav"><button id="prev">هفته قبل</button><button id="today">امروز</button><button id="next">هفته بعد</button></div><div class="week" id="week"></div></div>
            <main id="view"></main>
           </div>
@@ -194,7 +340,8 @@ jobs:
           function render(){
             $('day').textContent=tab==='day'?fa(sel,{weekday:'long'}):tab==='habit'?'عادت‌ها':'تمرکز';
             $('sub').textContent=fa(tab==='day'?sel:today,{day:'numeric',month:'long',year:'numeric'});
-            const list=tab==='habit'?Object.entries(items).filter(([,t])=>t.kind==='habit'):tasksOn(tab==='day'?sel:today);
+            const q=tab==='day'?$('q').value.trim():'';$('q').hidden=tab!=='day';
+            const list=q?Object.entries(items).filter(([,t])=>t.kind==='task'&&t.title.includes(q)):tab==='habit'?Object.entries(items).filter(([,t])=>t.kind==='habit'):tasksOn(tab==='day'?sel:today);
             const d=tab==='day'?sel:today;
             const p=list.length?Math.round(list.filter(([,t])=>isDone(t,d)).length/list.length*100):0;
             $('ring').style.setProperty('--p',p);$('pct').textContent=num(p)+'٪';
@@ -211,13 +358,14 @@ jobs:
               const c=el('div','row');c.style.marginTop='16px';
               c.append(btn('main',timer?'توقف':'شروع',()=>{timer?stop():go();render()}),btn('','از اول',()=>{stop();left=len*60;render()}));
               v.append(r,c,el('p','empty',left===0?'آفرین! یک دور تمرکز تمام شد. کمی استراحت کن.':'گوشی را کنار بگذار و فقط روی یک کار تمرکز کن.'));return}
-            if(tab==='day'&&sel===today){
+            if(!q&&tab==='day'&&sel===today){
               const late=Object.entries(items).filter(([,t])=>t.kind==='task'&&!t.rep&&t.date<today&&!isDone(t,t.date));
               if(late.length){const b=btn('',num(late.length)+' کار عقب‌افتاده را بیاور به امروز',()=>late.forEach(([id,t])=>save(id,{...t,date:today})));b.style.cssText='width:100%;margin-bottom:10px;color:var(--warn)';v.append(b)}
             }
             if(!list.length)v.append(el('div','empty',tab==='day'?'برای این روز کاری نداری. با دکمه + اضافه کن.':'هنوز عادتی نداری. مثلا «ورزش» یا «مطالعه» را با + اضافه کن.'));
             list.forEach(([id,t])=>{
-              const row=el('div','item'+(isDone(t,d)?' done':''));
+              const day=q?t.date:d;
+              const row=el('div','item'+(isDone(t,day)?' done':''));
               const body=btn('body',undefined,()=>open(id));
               body.append(el('div','',t.title));
               if(t.kind==='habit'){
@@ -225,7 +373,7 @@ jobs:
                 body.append(dots);row.append(check(id,t,d),body,el('span','time',num(streak(t))+' روز پشت سر هم'));
               }else{
                 if(t.rep)body.append(el('div','dim',t.rep==='d'?'هر روز':'هر هفته'));
-                row.append(check(id,t,d),body,el('span','time',t.time?t.time.replace(/\d/g,x=>num(x)):''));
+                row.append(check(id,t,day),body,el('span','time',q?fa(t.date,{day:'numeric',month:'short'}):t.time?t.time.replace(/\d/g,x=>num(x)):''));
               }
               v.append(row);
             });
@@ -254,6 +402,19 @@ jobs:
           document.addEventListener('visibilitychange',()=>{const n=iso(new Date());if(n!==today){if(sel===today)sel=n;today=n;render()}});
 
           items=local();ready=true;render();
+          function reminders(){
+            const out=[],now=Date.now();
+            for(let i=0;i<30;i++){const d=shift(iso(new Date()),i);
+              tasksOn(d).forEach(([id,t])=>{if(!t.time||isDone(t,d))return;const[H,M]=t.time.split(':').map(Number),w=at(d);w.setHours(H,M,0,0);
+                if(w.getTime()>now)out.push({at:w.getTime(),title:t.title})})}
+            return JSON.stringify(out.sort((a,b)=>a.at-b.at).slice(0,100));
+          }
+          const lockLabel=()=>{$('lock').hidden=!window.Android;if(window.Android)$('lock').textContent=Android.locked()?'قفل: روشن':'قفل: خاموش'};
+          window.lockLabel=lockLabel;lockLabel();
+          $('lock').onclick=()=>{Android.toggleLock();lockLabel()};
+          $('q').oninput=()=>render();
+          const plain=save;save=(id,data)=>{plain(id,data);if(window.Android)Android.schedule(reminders())};
+          if(window.Android)Android.schedule(reminders());
           window.goBack=()=>{if(!$('shade').hidden){close();return true}return false};
           </script>
           FILE_END
@@ -262,12 +423,19 @@ jobs:
         run: |
           curl -sSfL -o font.zip https://github.com/rastikerdar/shabnam-font/releases/download/v5.0.1/shabnam-font-v5.0.1.zip
           unzip -j font.zip Shabnam.ttf Shabnam-Bold.ttf -d app/src/main/assets
-          test -f key.jks || keytool -genkeypair -keystore key.jks -storepass android -keypass android -alias aqa -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Aqa
+      - name: Load the signing key
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+        run: |
+          test -n "$KEYSTORE" || { echo "::error::Secret KEYSTORE is missing"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > key.jks
       - name: Build
-        run: gradle :app:assembleDebug
+        env:
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk taskup.apk
+          cp app/build/outputs/apk/release/app-release.apk taskup.apk
           gh release create "v${{ github.run_number }}" taskup.apk -R "$GITHUB_REPOSITORY" --title "Taskup ${{ github.run_number }}" --notes "APK"
