@@ -15,7 +15,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
       - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: livesub-debug-key }
+        with: { path: ~/livesub-key, key: livesub-sign-v1 }
+      - name: Signing key (created once, then kept in the Actions cache)
+        run: |
+          mkdir -p ~/livesub-key
+          test -f ~/livesub-key/key.jks || keytool -genkeypair -keystore ~/livesub-key/key.jks -storepass android -keypass android -alias livesub -keyalg RSA -validity 10000 -dname CN=LiveSub
+          keytool -list -v -keystore ~/livesub-key/key.jks -storepass android | grep SHA256:
       - name: Unit tests
         run: |
           mkdir -p /tmp/t
@@ -31,6 +36,8 @@ jobs:
         run: |
           cp livesub/android/app/build/outputs/apk/release/app-release.apk livesub.apk
           gh release download livesub-3 -R "$GITHUB_REPOSITORY" -p livesub.apk -O old.apk
+          prev=$(gh release list -R "$GITHUB_REPOSITORY" -L 50 --json tagName -q '[.[].tagName|select(startswith("livesub-"))][0]')
+          gh release download "$prev" -R "$GITHUB_REPOSITORY" -p livesub.apk -O prev.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules

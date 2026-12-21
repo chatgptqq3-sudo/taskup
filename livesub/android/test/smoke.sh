@@ -14,7 +14,8 @@ mem() { sleep 3; adb shell dumpsys meminfo $P | awk '/TOTAL PSS:/{print $3} /TOT
 adb install old.apk >/dev/null
 start_times >/dev/null
 echo "RESULT old start_ms=$(start_times) pss_kb=$(mem) apk=$(stat -c %s old.apk)"
-if adb install -r livesub.apk; then echo "RESULT upgrade=ok"; else echo "RESULT upgrade=failed"; adb uninstall $P; adb install livesub.apk || exit 1; fi
+adb uninstall $P >/dev/null; adb install prev.apk >/dev/null
+if adb install -r livesub.apk; then echo "RESULT upgrade_from_previous=ok"; else echo "RESULT upgrade_from_previous=failed"; adb uninstall $P; adb install livesub.apk || exit 1; fi
 start_times >/dev/null
 echo "RESULT new start_ms=$(start_times) pss_kb=$(mem) apk=$(stat -c %s livesub.apk)"
 adb logcat -c
