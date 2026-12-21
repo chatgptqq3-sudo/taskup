@@ -26,6 +26,10 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.List;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -47,6 +51,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private Button go;
     private boolean running, muted;
     private float size;
+    private volatile Subs subs;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,6 +71,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         button(bar, "A+", v -> resize(3));
         button(bar, "کلید AI", v -> askKey());
         root.addView(bar);
+        button(root, "انتخاب فایل زیرنویس (zip / pak)", v -> pick()).setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
 
         status = text(root, 14, Color.GRAY);
         status.setText("گوشی رو نزدیک اسپیکر بذار و شروع رو بزن.");
@@ -78,6 +84,43 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         english = text(root, 14, Color.GRAY);
         setContentView(root);
+        net.execute(this::loadSaved);
+    }
+
+    private void pick() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != 2 || result != RESULT_OK || data == null) return;
+        android.net.Uri uri = data.getData();
+        net.execute(() -> {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                byte[] bytes = Subs.readAll(in);
+                Subs loaded = new Subs(Subs.parse(bytes));
+                try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "sub"))) {
+                    out.write(bytes);
+                }
+                ready(loaded);
+            } catch (Exception e) {
+                ui.post(() -> status.setText("این فایل زیرنویس خونده نشد."));
+            }
+        });
+    }
+
+    private void loadSaved() {
+        try (InputStream in = new FileInputStream(new File(getFilesDir(), "sub"))) {
+            ready(new Subs(Subs.parse(Subs.readAll(in))));
+        } catch (Exception ignored) {
+            // هنوز فایلی انتخاب نشده
+        }
+    }
+
+    private void ready(Subs loaded) {
+        subs = loaded;
+        ui.post(() -> status.setText("زیرنویس آماده‌ست (" + loaded.size() + " خط). شروع رو بزن."));
     }
 
     private Button button(LinearLayout bar, String label, View.OnClickListener click) {
@@ -218,6 +261,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void translate(String line, String key) {
         String out, note = null;
+        boolean fromFile = false;
         try {
             if (key.isEmpty()) {
                 out = google(line);
@@ -229,20 +273,39 @@ public class MainActivity extends Activity implements RecognitionListener {
                     out = google(line);
                 }
             }
+            Subs s = subs;
+            if (s != null) {
+                List<Subs.Match> found = s.top(out, 15);
+                String best = null;
+                if (!key.isEmpty() && note == null && !found.isEmpty()) {
+                    try {
+                        best = choose(line, found, key);
+                    } catch (Exception e) {
+                        note = "کلید AI خطا داد.";
+                    }
+                }
+                if (best == null && !found.isEmpty() && found.get(0).score >= 0.5) best = found.get(0).line;
+                if (best != null) {
+                    out = best;
+                    fromFile = true;
+                }
+            }
         } catch (Exception e) {
             ui.post(() -> status.setText("ترجمه نشد، اینترنت یا فیلترشکن رو چک کن."));
             return;
         }
         String fa = out, warn = note;
+        boolean exact = fromFile || subs == null;
         ui.post(() -> {
             if (warn != null) status.setText(warn);
-            show(fa);
+            show(fa, exact);
         });
     }
 
-    private void show(String fa) {
-        for (int i = 0; i < lines.getChildCount(); i++) ((TextView) lines.getChildAt(i)).setTextColor(Color.GRAY);
-        text(lines, size, Color.WHITE).setText(fa);
+    // سفید: خط زیرنویس، زرد: ترجمه ماشینی
+    private void show(String fa, boolean exact) {
+        for (int i = 0; i < lines.getChildCount(); i++) lines.getChildAt(i).setAlpha(0.4f);
+        text(lines, size, exact ? Color.WHITE : Color.YELLOW).setText(fa);
         if (lines.getChildCount() > 20) lines.removeViewAt(0);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
@@ -267,14 +330,26 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private static String gemini(String line, String key) throws Exception {
+        return ask("Translate this line of spoken dialogue from the game Silent Hill 2 into natural "
+                + "colloquial Persian. Output only the Persian: " + line, key);
+    }
+
+    private static String choose(String line, List<Subs.Match> found, String key) throws Exception {
+        StringBuilder prompt = new StringBuilder("A speech recognizer heard this English line from the game "
+                + "Silent Hill 2 (it may contain mistakes): \"" + line + "\"\nWhich Persian subtitle below is "
+                + "that line? Answer with its number only, or 0 if none match.\n");
+        for (int i = 0; i < found.size(); i++) prompt.append(i + 1).append(". ").append(found.get(i).line).append('\n');
+        int n = Integer.parseInt(ask(prompt.toString(), key).replaceAll("[^0-9]", ""));
+        return n >= 1 && n <= found.size() ? found.get(n - 1).line : null;
+    }
+
+    private static String ask(String prompt, String key) throws Exception {
         URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setRequestMethod("POST");
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("x-goog-api-key", key);
         c.setDoOutput(true);
-        String prompt = "Translate this line of spoken dialogue from the game Silent Hill 2 into natural "
-                + "colloquial Persian. Output only the Persian: " + line;
         JSONObject body = new JSONObject().put("contents", new JSONArray().put(new JSONObject()
                 .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
         try (OutputStream o = c.getOutputStream()) {
