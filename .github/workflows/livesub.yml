@@ -14,7 +14,9 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
-      - run: gradle -p livesub/android :app:assembleDebug
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: livesub-debug-key }
+      - run: gradle -p livesub/android :app:assembleDebug -PrunNo=${{ github.run_number }}
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}

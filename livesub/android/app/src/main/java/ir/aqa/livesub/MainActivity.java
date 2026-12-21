@@ -17,7 +17,10 @@ import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -48,7 +51,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private LinearLayout lines;
     private ScrollView scroll;
     private TextView status, english;
-    private Button go;
+    private TextView go, hint;
     private boolean running, muted;
     private float size;
     private volatile Subs subs;
@@ -60,31 +63,114 @@ public class MainActivity extends Activity implements RecognitionListener {
         size = prefs.getFloat("size", 26);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
         root.setFitsSystemWindows(true);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(12));
 
-        LinearLayout bar = new LinearLayout(this);
-        go = button(bar, "شروع", v -> { if (running) stop(); else start(); });
-        button(bar, "A−", v -> resize(-3));
-        button(bar, "A+", v -> resize(3));
-        button(bar, "کلید AI", v -> askKey());
-        root.addView(bar);
-        button(root, "انتخاب فایل زیرنویس (zip / pak)", v -> pick()).setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.icon);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView title = label(18, Color.WHITE);
+        title.setText("زیرنویس زنده");
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(dp(10), 0, dp(10), 0);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        chip(header, "فایل", v -> pick());
+        chip(header, "کلید AI", v -> askKey());
+        root.addView(header);
 
-        status = text(root, 14, Color.GRAY);
-        status.setText("گوشی رو نزدیک اسپیکر بذار و شروع رو بزن.");
+        status = label(13, MUTED);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, dp(12), 0, dp(4));
+        status.setText("فایل زیرنویس و کلید رو وارد کن، بعد شروع رو بزن.");
+        root.addView(status);
 
+        FrameLayout stage = new FrameLayout(this);
         scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
         lines = new LinearLayout(this);
         lines.setOrientation(LinearLayout.VERTICAL);
+        lines.setGravity(Gravity.BOTTOM);
         scroll.addView(lines);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        stage.addView(scroll);
+        hint = label(20, Color.rgb(70, 70, 76));
+        hint.setGravity(Gravity.CENTER);
+        hint.setText("دیالوگ‌ها اینجا نشون داده میشن");
+        stage.addView(hint, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        english = text(root, 14, Color.GRAY);
+        english = label(13, MUTED);
+        english.setGravity(Gravity.CENTER);
+        english.setTextDirection(View.TEXT_DIRECTION_LTR);
+        english.setMaxLines(2);
+        english.setPadding(0, dp(8), 0, dp(12));
+        root.addView(english);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        chip(bar, "A−", v -> resize(-3));
+        go = label(18, Color.BLACK);
+        go.setTypeface(Typeface.DEFAULT_BOLD);
+        go.setGravity(Gravity.CENTER);
+        go.setOnClickListener(v -> { if (running) stop(); else start(); });
+        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(0, dp(60), 1);
+        big.setMargins(dp(10), 0, dp(10), 0);
+        bar.addView(go, big);
+        chip(bar, "A+", v -> resize(3));
+        root.addView(bar);
+        paintGo();
+
         setContentView(root);
         net.execute(this::loadSaved);
+    }
+
+    private static final int MUTED = Color.rgb(128, 128, 138);
+    private static final int PANEL = Color.rgb(22, 22, 25);
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable pill(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(30));
+        return d;
+    }
+
+    private TextView label(float sp, int color) {
+        TextView t = new TextView(this);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        return t;
+    }
+
+    private void chip(LinearLayout parent, String name, View.OnClickListener click) {
+        TextView t = label(14, Color.WHITE);
+        t.setText(name);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(52));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setBackground(pill(PANEL));
+        t.setOnClickListener(click);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(44));
+        p.setMarginStart(dp(8));
+        parent.addView(t, p);
+    }
+
+    private void paintGo() {
+        go.setText(running ? "توقف" : "شروع");
+        go.setTextColor(running ? Color.WHITE : Color.BLACK);
+        go.setBackground(pill(running ? Color.rgb(190, 40, 55) : Color.WHITE));
     }
 
     private void pick() {
@@ -123,25 +209,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         ui.post(() -> status.setText("زیرنویس آماده‌ست (" + loaded.size() + " خط). شروع رو بزن."));
     }
 
-    private Button button(LinearLayout bar, String label, View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setOnClickListener(click);
-        bar.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
-        return b;
-    }
-
-    private TextView text(LinearLayout parent, float sp, int color) {
-        TextView t = new TextView(this);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(24, 12, 24, 12);
-        parent.addView(t);
-        return t;
-    }
-
     private void resize(int step) {
         size = Math.max(16, Math.min(56, size + step));
         prefs.edit().putFloat("size", size).apply();
@@ -170,7 +237,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return;
         }
         running = true;
-        go.setText("توقف");
+        paintGo();
         status.setText("دارم گوش میدم...");
         mute(true);
         listen();
@@ -192,9 +259,10 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void listen() {
         if (!running) return;
-        if (rec != null) rec.destroy();
-        rec = SpeechRecognizer.createSpeechRecognizer(this);
-        rec.setRecognitionListener(this);
+        if (rec == null) {
+            rec = SpeechRecognizer.createSpeechRecognizer(this);
+            rec.setRecognitionListener(this);
+        }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
@@ -212,7 +280,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ui.removeCallbacks(restart);
         if (rec != null) { rec.destroy(); rec = null; }
         mute(false);
-        go.setText("شروع");
+        paintGo();
         status.setText("متوقف شد.");
     }
 
@@ -249,6 +317,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
         if (!quiet) status.setText("خطای تشخیص صدا " + error + " (اینترنت/فیلترشکن رو چک کن)");
+        if (rec != null) { rec.destroy(); rec = null; }
         again(quiet ? 100 : 1500);
     }
 
@@ -304,8 +373,16 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     // سفید: خط زیرنویس، زرد: ترجمه ماشینی
     private void show(String fa, boolean exact) {
-        for (int i = 0; i < lines.getChildCount(); i++) lines.getChildAt(i).setAlpha(0.4f);
-        text(lines, size, exact ? Color.WHITE : Color.YELLOW).setText(fa);
+        hint.setVisibility(View.GONE);
+        for (int i = 0; i < lines.getChildCount(); i++) lines.getChildAt(i).setAlpha(0.3f);
+        TextView t = label(size, exact ? Color.WHITE : Color.rgb(255, 204, 92));
+        t.setText(fa);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.3f);
+        t.setPadding(0, dp(10), 0, dp(10));
+        lines.addView(t);
+        t.setAlpha(0f);
+        t.animate().alpha(1f).setDuration(180);
         if (lines.getChildCount() > 20) lines.removeViewAt(0);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
@@ -344,7 +421,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private static String ask(String prompt, String key) throws Exception {
-        URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent");
+        URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setRequestMethod("POST");
         c.setRequestProperty("Content-Type", "application/json");

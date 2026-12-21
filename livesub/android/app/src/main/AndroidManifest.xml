@@ -2,7 +2,7 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.INTERNET" />
   <queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>
-  <application android:label="زیرنویس زنده" android:supportsRtl="true"
+  <application android:label="زیرنویس زنده" android:icon="@drawable/icon" android:supportsRtl="true"
       android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true"
         android:configChanges="orientation|screenSize|keyboardHidden">
