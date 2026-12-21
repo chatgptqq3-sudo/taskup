@@ -2,5 +2,8 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'ir.aqa.livesub'
     compileSdk 35
-    defaultConfig { applicationId 'ir.aqa.livesub'; minSdk 26; targetSdk 34; versionCode((findProperty('runNo') ?: '1') as int); versionName '2.0' }
+    defaultConfig { applicationId 'ir.aqa.livesub'; minSdk 26; targetSdk 34; versionCode((findProperty('runNo') ?: '1') as int); versionName '3.0' }
+    buildTypes { release { minifyEnabled true; shrinkResources true; signingConfig signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

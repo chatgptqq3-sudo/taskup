@@ -16,10 +16,36 @@ jobs:
         with: { gradle-version: "8.10.2" }
       - uses: actions/cache@v4
         with: { path: ~/.android/debug.keystore, key: livesub-debug-key }
-      - run: gradle -p livesub/android :app:assembleDebug -PrunNo=${{ github.run_number }}
-      - name: Publish APK
+      - name: Unit tests
+        run: |
+          mkdir -p /tmp/t
+          javac -encoding utf-8 -d /tmp/t livesub/android/app/src/main/java/ir/aqa/livesub/Subs.java livesub/android/test/SubsTest.java
+          java -cp /tmp/t ir.aqa.livesub.SubsTest
+      - name: Build and lint
+        run: gradle -p livesub/android :app:assembleRelease :app:lintRelease -PrunNo=${{ github.run_number }}
+      - name: Lint summary
+        run: cat livesub/android/app/build/reports/lint-results-release.txt 2>/dev/null | grep -E "Error|Warning|warnings|errors" | head -30 || true
+      - name: Prepare APKs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp livesub/android/app/build/outputs/apk/debug/app-debug.apk livesub.apk
-          gh release create "livesub-${{ github.run_number }}" livesub.apk -R "$GITHUB_REPOSITORY" --latest=false --target "$GITHUB_SHA" --title "LiveSub ${{ github.run_number }}" --notes "APK"
+          cp livesub/android/app/build/outputs/apk/release/app-release.apk livesub.apk
+          gh release download livesub-3 -R "$GITHUB_REPOSITORY" -p livesub.apk -O old.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash livesub/android/test/smoke.sh
+      - name: Screenshot
+        run: echo "SHOT $(base64 -w0 screen.png)"
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "livesub-${{ github.run_number }}" livesub.apk -R "$GITHUB_REPOSITORY" --latest=false --target "$GITHUB_SHA" --title "LiveSub ${{ github.run_number }}" --notes "APK"
